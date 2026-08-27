@@ -1,25 +1,27 @@
+
+Index · JS
 const express = require('express');
 const crypto = require('crypto');
 const https = require('https');
-
+ 
 const app = express();
-
+ 
 const CHANNEL_SECRET = 'ee9bc8491b5d0940a1b0262c40deb7be';
 const CHANNEL_ACCESS_TOKEN = 'iFGdTu0mCMJQvIZrmZYm+5/U7CAMwzHvcSamF7Z6VqCfDocudo4sK+xn4Jc2FoJmT49yKObfhJw8KTNiB3XO7HD+kJhBNcr5Ba4gMCFoqmzduX5UqI0r9gBBOVXQh0adLzQPaAp/1RFRJ5oxCtveegdB04t89/1O/w1cDnyilFU=';
-
+ 
 // ข้อมูลลูกค้า — เพิ่มได้เรื่อยๆ
 // "Line UserID": { name, balance, slots, level, totalSpent }
 const customers = {};
-
+ 
 app.use(express.json({
   verify: (req, res, buf) => { req.rawBody = buf; }
 }));
-
+ 
 function verifySignature(body, signature) {
   const hash = crypto.createHmac('SHA256', CHANNEL_SECRET).update(body).digest('base64');
   return hash === signature;
 }
-
+ 
 function callLineAPI(path, method, body) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
@@ -36,28 +38,38 @@ function callLineAPI(path, method, body) {
     const req = https.request(options, res => {
       let result = '';
       res.on('data', d => result += d);
-      res.on('end', () => resolve(JSON.parse(result || '{}')));
+      res.on('end', () => {
+        console.log(`🔵 LINE API response [${res.statusCode}] ${path}:`, result);
+        try {
+          resolve(JSON.parse(result || '{}'));
+        } catch (e) {
+          resolve({ raw: result });
+        }
+      });
     });
-    req.on('error', reject);
+    req.on('error', err => {
+      console.error('🔴 LINE API request error:', err);
+      reject(err);
+    });
     req.write(data);
     req.end();
   });
 }
-
+ 
 function replyMessage(replyToken, messages) {
   return callLineAPI('/v2/bot/message/reply', 'POST', {
     replyToken,
     messages: Array.isArray(messages) ? messages : [messages]
   });
 }
-
+ 
 function pushMessage(userId, messages) {
   return callLineAPI('/v2/bot/message/push', 'POST', {
     to: userId,
     messages: Array.isArray(messages) ? messages : [messages]
   });
 }
-
+ 
 // ─── คำนวณ Level ───────────────────────────────
 function getLevel(totalSpent) {
   if (totalSpent >= 100000) return { level: 5, name: 'VIP ทอง 👑', next: null, color: '#f1c40f' };
@@ -67,7 +79,7 @@ function getLevel(totalSpent) {
   if (totalSpent >= 1000)   return { level: 1, name: 'ซิลเวอร์ 🌟', next: 5000, color: '#3498db' };
   return { level: 0, name: 'สมาชิกใหม่ 🌱', next: 1000, color: '#2ecc71' };
 }
-
+ 
 // ─── การ์ดสมาชิก ────────────────────────────────
 function memberCard(userId) {
   const c = customers[userId];
@@ -94,10 +106,10 @@ function memberCard(userId) {
       }
     };
   }
-
+ 
   const lv = getLevel(c.totalSpent || 0);
   const progress = lv.next ? Math.min(100, Math.round(((c.totalSpent||0) / lv.next) * 100)) : 100;
-
+ 
   return {
     type: 'flex',
     altText: `💳 บัตรสมาชิก ${c.name}`,
@@ -153,7 +165,7 @@ function memberCard(userId) {
     }
   };
 }
-
+ 
 // ─── เมนูหลัก ────────────────────────────────────
 function mainMenu() {
   return {
@@ -192,7 +204,7 @@ function mainMenu() {
     }
   };
 }
-
+ 
 // ─── วิธีเล่น ────────────────────────────────────
 function howToPlay() {
   return {
@@ -224,33 +236,33 @@ function howToPlay() {
     }
   };
 }
-
+ 
 // ─── ประมวลผลข้อความ ─────────────────────────────
 function getReply(userId, text) {
   const msg = text.trim();
   const msgLower = msg.toLowerCase();
-
+ 
   if (msgLower.includes('สวัสดี') || msgLower === 'hi' || msgLower === 'hello' || msgLower === 'หวัดดี') {
     return [
       { type: 'text', text: `สวัสดีครับ! 😊\nยินดีต้อนรับสู่ 🏠 บ้านน้ำหวาน` },
       mainMenu()
     ];
   }
-
+ 
   if (msgLower.includes('เมนู') || msgLower.includes('menu') || msgLower.includes('help') || msgLower.includes('ช่วย')) {
     return mainMenu();
   }
-
+ 
   if (msgLower.includes('บัตรสมาชิก') || msgLower.includes('สมาชิก') || msgLower.includes('การ์ด')) {
     return memberCard(userId);
   }
-
+ 
   if (msgLower.includes('ยอด') || msgLower.includes('เงิน') || msgLower.includes('balance')) {
     const c = customers[userId];
     if (!c) return { type: 'text', text: '❌ ไม่พบข้อมูลในระบบ\nกรุณาติดต่อแอดมิน @bnw789 ครับ' };
     return memberCard(userId);
   }
-
+ 
   if (msgLower.includes('ช่อง') || msgLower.includes('จอง')) {
     const c = customers[userId];
     if (!c) return { type: 'text', text: '❌ ไม่พบข้อมูลในระบบ\nกรุณาติดต่อแอดมิน @bnw789 ครับ' };
@@ -294,7 +306,7 @@ function getReply(userId, text) {
       }
     };
   }
-
+ 
   if (msgLower.includes('ติดต่อ') || msgLower.includes('แอดมิน')) {
     return {
       type: 'flex',
@@ -320,39 +332,56 @@ function getReply(userId, text) {
       }
     };
   }
-
+ 
   if (msgLower.includes('วิธีเล่น') || msgLower.includes('กติกา')) {
     return howToPlay();
   }
-
+ 
   return [
     { type: 'text', text: '😊 สวัสดีครับ บ้านน้ำหวาน' },
     mainMenu()
   ];
 }
-
+ 
 // ─── Webhook ─────────────────────────────────────
 app.post('/webhook', (req, res) => {
+  console.log('📩 Webhook received at', new Date().toISOString());
+ 
   const signature = req.headers['x-line-signature'];
-  if (!verifySignature(req.rawBody, signature)) return res.status(401).send('Unauthorized');
-
+  if (!verifySignature(req.rawBody, signature)) {
+    console.log('❌ Signature verification failed');
+    return res.status(401).send('Unauthorized');
+  }
+ 
+  // ตอบ LINE ทันทีว่ารับ event แล้ว (ไม่ต้องรอ reply เสร็จ)
+  res.status(200).send('OK');
+ 
   const events = req.body.events || [];
+  console.log(`📨 ${events.length} event(s) received`);
+ 
   events.forEach(event => {
+    console.log('Event type:', event.type, event.message ? `| text: "${event.message.text}"` : '');
+ 
     if (event.type === 'message' && event.message.type === 'text') {
-      const reply = getReply(event.source.userId, event.message.text);
-      replyMessage(event.replyToken, reply);
+      try {
+        const reply = getReply(event.source.userId, event.message.text);
+        replyMessage(event.replyToken, reply)
+          .then(result => console.log('✅ Reply sent successfully:', JSON.stringify(result)))
+          .catch(err => console.error('🔴 Reply failed:', err.message || err));
+      } catch (err) {
+        console.error('🔴 Error in getReply():', err.message || err);
+      }
     }
+ 
     if (event.type === 'follow') {
       pushMessage(event.source.userId, [
         { type: 'text', text: 'ยินดีต้อนรับสู่ 🏠 บ้านน้ำหวาน!\nเลท 100 · รางวัล 1,000 ครับ 😊' },
         mainMenu()
-      ]);
+      ]).catch(err => console.error('🔴 Push message failed:', err.message || err));
     }
   });
-
-  res.status(200).send('OK');
 });
-
+ 
 // ─── API อัปเดตข้อมูลลูกค้า (แอดมินเรียก) ──────
 app.post('/update-customer', (req, res) => {
   const { userId, name, balance, slots, totalSpent } = req.body;
@@ -360,10 +389,13 @@ app.post('/update-customer', (req, res) => {
   customers[userId] = { name, balance: balance||0, slots: slots||0, totalSpent: totalSpent||0 };
   res.json({ success: true, customer: customers[userId] });
 });
-
+ 
 app.get('/', (req, res) => {
   res.send('🏠 บ้านน้ำหวาน Line Bot กำลังทำงานอยู่ครับ!');
 });
-
+ 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`บ้านน้ำหวาน Bot เริ่มทำงานที่ port ${PORT}`));
+ 
+
+
